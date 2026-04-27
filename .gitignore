@@ -1,0 +1,25 @@
+# Python
+venv/
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+dist/
+build/
+
+# macOS
+.DS_Store
+._*
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Whisper models (auto-downloaded)
+*.bin
+*.pt
+
+# Argos Translate packages (auto-downloaded)
+*.argosmodel

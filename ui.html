@@ -1,0 +1,685 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>LiveTranslate</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+:root {
+    --bg: #1a1a2e;
+    --bg-card: #16213e;
+    --bg-active: #0f3460;
+    --text: #e8e8e8;
+    --text-dim: #888;
+    --accent: #4a9eff;
+    --accent-glow: rgba(74, 158, 255, 0.15);
+    --success: #5dcaa5;
+    --danger: #e24b4a;
+    --border: rgba(255,255,255,0.08);
+}
+
+body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    -webkit-user-select: none;
+    user-select: none;
+}
+
+/* 標題列 - 可拖動視窗 */
+.titlebar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 16px;
+    background: var(--bg-card);
+    border-bottom: 1px solid var(--border);
+    -webkit-app-region: drag;
+    flex-shrink: 0;
+}
+
+.titlebar-left {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.app-name {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text-dim);
+    letter-spacing: 0.5px;
+}
+
+.titlebar-right {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    -webkit-app-region: no-drag;
+}
+
+.lang-badge {
+    font-size: 12px;
+    color: var(--accent);
+    background: var(--accent-glow);
+    padding: 3px 10px;
+    border-radius: 12px;
+    font-weight: 500;
+}
+
+.status-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--text-dim);
+    transition: background 0.3s;
+}
+
+.status-dot.active {
+    background: var(--success);
+    box-shadow: 0 0 8px rgba(93, 202, 165, 0.5);
+    animation: pulse 2s infinite;
+}
+
+@keyframes pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.6; }
+}
+
+.status-text {
+    font-size: 12px;
+    color: var(--text-dim);
+}
+
+/* 字幕區域 */
+.subtitle-area {
+    flex: 1;
+    overflow-y: auto;
+    padding: 16px 20px;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    gap: 12px;
+    scroll-behavior: smooth;
+}
+
+.subtitle-area::-webkit-scrollbar {
+    width: 4px;
+}
+
+.subtitle-area::-webkit-scrollbar-thumb {
+    background: rgba(255,255,255,0.15);
+    border-radius: 2px;
+}
+
+.subtitle-item {
+    padding: 12px 16px;
+    border-radius: 8px;
+    transition: opacity 0.5s, background 0.3s;
+    position: relative;
+}
+
+.subtitle-item.old {
+    opacity: 0.3;
+}
+
+.subtitle-item.recent {
+    opacity: 0.6;
+}
+
+.subtitle-item.current {
+    opacity: 1;
+    background: var(--accent-glow);
+    border-left: 3px solid var(--accent);
+    padding-left: 13px;
+}
+
+.subtitle-text {
+    font-size: 24px;
+    line-height: 1.65;
+    font-weight: 500;
+    color: var(--text);
+    letter-spacing: 0.5px;
+}
+
+.subtitle-time {
+    font-size: 11px;
+    color: var(--text-dim);
+    margin-top: 4px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.utt-lang {
+    font-size: 10px;
+    font-weight: 700;
+    padding: 1px 5px;
+    border: 1px solid;
+    border-radius: 4px;
+    letter-spacing: 0.5px;
+}
+
+/* 翻譯中動畫 */
+.translating {
+    padding: 12px 16px;
+    border-radius: 8px;
+    background: var(--accent-glow);
+    border-left: 3px solid var(--accent);
+    display: none;
+}
+
+.translating.show {
+    display: block;
+}
+
+.translating-text {
+    font-size: 20px;
+    color: var(--accent);
+    font-weight: 500;
+}
+
+.translating-dots {
+    display: inline-flex;
+    gap: 4px;
+    margin-left: 4px;
+    vertical-align: middle;
+}
+
+.translating-dots span {
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: var(--accent);
+    animation: dotPulse 1.4s infinite;
+}
+
+.translating-dots span:nth-child(2) { animation-delay: 0.2s; }
+.translating-dots span:nth-child(3) { animation-delay: 0.4s; }
+
+@keyframes dotPulse {
+    0%, 80%, 100% { opacity: 0.3; transform: scale(0.8); }
+    40% { opacity: 1; transform: scale(1); }
+}
+
+/* 等待提示 */
+.waiting-hint {
+    text-align: center;
+    padding: 40px 20px;
+    color: var(--text-dim);
+    font-size: 16px;
+    line-height: 1.8;
+}
+
+.waiting-hint .icon {
+    font-size: 40px;
+    margin-bottom: 12px;
+    opacity: 0.5;
+}
+
+/* 底部控制列 */
+.controls {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 16px;
+    background: var(--bg-card);
+    border-top: 1px solid var(--border);
+    flex-shrink: 0;
+}
+
+.controls-left {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+}
+
+.btn-toggle {
+    border: none;
+    padding: 7px 20px;
+    border-radius: 20px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.2s;
+    letter-spacing: 0.3px;
+}
+
+.btn-toggle.start {
+    background: var(--success);
+    color: #fff;
+}
+
+.btn-toggle.start:hover {
+    background: #4db892;
+}
+
+.btn-toggle.stop {
+    background: var(--danger);
+    color: #fff;
+}
+
+.btn-toggle.stop:hover {
+    background: #c93d3c;
+}
+
+.audio-viz {
+    display: flex;
+    align-items: flex-end;
+    gap: 2px;
+    height: 18px;
+}
+
+.audio-viz .bar {
+    width: 3px;
+    border-radius: 1px;
+    background: var(--success);
+    transition: height 0.1s;
+}
+
+.mic-label {
+    font-size: 12px;
+    color: var(--text-dim);
+}
+
+.controls-right {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.info-text {
+    font-size: 11px;
+    color: var(--text-dim);
+}
+
+.model-name {
+    font-size: 11px;
+    color: var(--accent);
+    background: var(--accent-glow);
+    padding: 2px 8px;
+    border-radius: 8px;
+}
+
+/* 初始化覆蓋層 */
+.init-overlay {
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background: var(--bg);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    z-index: 100;
+    transition: opacity 0.5s;
+}
+
+.init-overlay.hidden {
+    opacity: 0;
+    pointer-events: none;
+}
+
+.init-title {
+    font-size: 22px;
+    font-weight: 600;
+    margin-bottom: 16px;
+}
+
+.init-status {
+    font-size: 15px;
+    color: var(--text-dim);
+    text-align: center;
+    line-height: 1.6;
+}
+
+.init-spinner {
+    width: 40px;
+    height: 40px;
+    border: 3px solid var(--border);
+    border-top-color: var(--accent);
+    border-radius: 50%;
+    animation: spin 1s linear infinite;
+    margin-bottom: 20px;
+}
+
+@keyframes spin {
+    to { transform: rotate(360deg); }
+}
+
+.init-error {
+    color: var(--danger);
+    font-size: 14px;
+    margin-top: 12px;
+    max-width: 400px;
+    text-align: center;
+    line-height: 1.6;
+}
+</style>
+</head>
+<body>
+
+<!-- 初始化畫面 -->
+<div class="init-overlay" id="initOverlay">
+    <div class="init-spinner"></div>
+    <div class="init-title">LiveTranslate</div>
+    <div class="init-status" id="initStatus">正在載入模型...</div>
+    <div class="init-error" id="initError"></div>
+</div>
+
+<!-- 標題列 -->
+<div class="titlebar">
+    <div class="titlebar-left">
+        <span class="app-name">LiveTranslate</span>
+    </div>
+    <div class="titlebar-right">
+        <span class="lang-badge" id="langBadge">EN/VI → 中文</span>
+        <div class="status-dot" id="statusDot"></div>
+        <span class="status-text" id="statusText">就緒</span>
+    </div>
+</div>
+
+<!-- 字幕區域 -->
+<div class="subtitle-area" id="subtitleArea">
+    <div class="waiting-hint" id="waitingHint">
+        <div class="icon">🎙</div>
+        <div>按下「開始」後<br>對方說的英文會即時翻譯成中文顯示在這裡</div>
+    </div>
+    <!-- 翻譯中狀態 -->
+    <div class="translating" id="translating">
+        <span class="translating-text">翻譯中</span>
+        <span class="translating-dots">
+            <span></span><span></span><span></span>
+        </span>
+    </div>
+</div>
+
+<!-- 底部控制列 -->
+<div class="controls">
+    <div class="controls-left">
+        <button class="btn-toggle start" id="btnToggle" onclick="toggleListening()">開始</button>
+        <div class="audio-viz" id="audioViz" style="display:none;">
+            <div class="bar" style="height:4px;"></div>
+            <div class="bar" style="height:8px;"></div>
+            <div class="bar" style="height:12px;"></div>
+            <div class="bar" style="height:6px;"></div>
+            <div class="bar" style="height:10px;"></div>
+        </div>
+        <span class="mic-label" id="micLabel"></span>
+    </div>
+    <div class="controls-right">
+        <span class="model-name" id="modelName">-</span>
+        <span class="info-text" id="latencyInfo"></span>
+    </div>
+</div>
+
+<script>
+// === 狀態 ===
+let isListening = false;
+let subtitles = [];
+let subtitleId = 0;
+
+// === pywebview API 橋接 ===
+// pywebview 會注入 window.pywebview.api
+
+function callApi(method, ...args) {
+    if (window.pywebview && window.pywebview.api) {
+        return window.pywebview.api[method](...args);
+    }
+    return Promise.resolve(null);
+}
+
+// === 初始化 ===
+async function init() {
+    updateInitStatus("正在檢查 Ollama...");
+    const ollamaOk = await callApi("check_ollama");
+    if (!ollamaOk) {
+        showInitError("無法連線到 Ollama！\n請確認 Ollama 已啟動\n(終端機執行: ollama serve)");
+        return;
+    }
+
+    updateInitStatus("正在選擇翻譯模型...");
+    const model = await callApi("auto_select_model");
+    if (!model) {
+        showInitError("找不到可用的翻譯模型！\n請先安裝模型\n(終端機執行: ollama pull qwen2.5:14b)");
+        return;
+    }
+    document.getElementById("modelName").textContent = model;
+
+    updateInitStatus("正在載入 Whisper 語音辨識模型...\n（首次啟動需下載約 1.6GB，請稍候）");
+    const whisperOk = await callApi("load_whisper");
+    if (!whisperOk) {
+        showInitError("Whisper 模型載入失敗！");
+        return;
+    }
+
+    // 初始化完成，隱藏覆蓋層
+    document.getElementById("initOverlay").classList.add("hidden");
+}
+
+function updateInitStatus(text) {
+    document.getElementById("initStatus").innerText = text;
+}
+
+function showInitError(text) {
+    document.getElementById("initError").innerText = text;
+    document.querySelector(".init-spinner").style.display = "none";
+}
+
+// === 控制 ===
+async function toggleListening() {
+    if (isListening) {
+        await callApi("stop_listening");
+        setListeningUI(false);
+    } else {
+        await callApi("start_listening");
+        setListeningUI(true);
+    }
+}
+
+function setListeningUI(active) {
+    isListening = active;
+    const btn = document.getElementById("btnToggle");
+    const dot = document.getElementById("statusDot");
+    const statusText = document.getElementById("statusText");
+    const viz = document.getElementById("audioViz");
+    const label = document.getElementById("micLabel");
+    const hint = document.getElementById("waitingHint");
+
+    if (active) {
+        btn.textContent = "停止";
+        btn.className = "btn-toggle stop";
+        dot.classList.add("active");
+        statusText.textContent = "聆聽中";
+        viz.style.display = "flex";
+        label.textContent = "收音中";
+        if (subtitles.length === 0) {
+            hint.innerHTML = '<div class="icon">👂</div><div>正在聆聽...<br>對方說話時會自動辨識並翻譯</div>';
+        }
+    } else {
+        btn.textContent = "開始";
+        btn.className = "btn-toggle start";
+        dot.classList.remove("active");
+        statusText.textContent = "已暫停";
+        viz.style.display = "none";
+        label.textContent = "";
+    }
+}
+
+// === 漸進式翻譯：interim（先翻一版）+ final（校正覆蓋） ===
+// 用 utteranceId 追蹤每句話，同一句的 final 會覆蓋 interim
+
+let uttElements = {};  // utteranceId → { div, textEl, badgeEl, langEl }
+
+const LANG_LABELS = {
+    "en": "EN", "vi": "VI", "ja": "JA", "ko": "KO",
+    "th": "TH", "id": "ID", "ms": "MS", "fr": "FR",
+    "de": "DE", "es": "ES", "zh": "ZH", "ru": "RU",
+};
+
+const LANG_COLORS = {
+    "en": "#4a9eff",
+    "vi": "#ff9f43",
+};
+
+function _getOrCreateUtt(uttId, lang) {
+    if (uttElements[uttId]) {
+        // 更新語言標籤（final 可能修正 interim 的偵測）
+        if (lang && uttElements[uttId].langEl) {
+            const label = LANG_LABELS[lang] || lang.toUpperCase();
+            const color = LANG_COLORS[lang] || "#aaa";
+            uttElements[uttId].langEl.textContent = label;
+            uttElements[uttId].langEl.style.color = color;
+            uttElements[uttId].langEl.style.borderColor = color;
+        }
+        return uttElements[uttId];
+    }
+
+    const area = document.getElementById("subtitleArea");
+    document.getElementById("waitingHint").style.display = "none";
+    document.getElementById("translating").classList.remove("show");
+
+    // 舊字幕降級
+    Object.keys(uttElements).forEach(oldId => {
+        if (parseInt(oldId) < uttId) {
+            const old = uttElements[oldId];
+            if (old && old.div) old.div.className = "subtitle-item old";
+        }
+    });
+
+    const now = new Date();
+    const timeStr = now.getHours().toString().padStart(2, "0") + ":" +
+                    now.getMinutes().toString().padStart(2, "0") + ":" +
+                    now.getSeconds().toString().padStart(2, "0");
+
+    const langLabel = LANG_LABELS[lang] || (lang || "?").toUpperCase();
+    const langColor = LANG_COLORS[lang] || "#aaa";
+
+    const div = document.createElement("div");
+    div.id = "utt-" + uttId;
+    div.className = "subtitle-item current";
+    div.innerHTML = `<div class="subtitle-text"></div>
+                     <div class="subtitle-time">
+                       <span class="utt-lang" style="color:${langColor};border-color:${langColor};">${langLabel}</span>
+                       ${timeStr}
+                       <span class="utt-badge"></span>
+                     </div>`;
+
+    const translating = document.getElementById("translating");
+    area.insertBefore(div, translating);
+
+    const entry = {
+        div,
+        textEl: div.querySelector(".subtitle-text"),
+        badgeEl: div.querySelector(".utt-badge"),
+        langEl: div.querySelector(".utt-lang"),
+    };
+    uttElements[uttId] = entry;
+
+    // 清理舊的（保留最近 30 句）
+    const ids = Object.keys(uttElements).map(Number).sort((a, b) => a - b);
+    while (ids.length > 30) {
+        const removeId = ids.shift();
+        const old = uttElements[removeId];
+        if (old && old.div) old.div.remove();
+        delete uttElements[removeId];
+    }
+
+    // 更新標題列語言標籤
+    if (lang) {
+        const langName = lang === "vi" ? "VI → 中文" : lang === "en" ? "EN → 中文" : (langLabel + " → 中文");
+        document.getElementById("langBadge").textContent = langName;
+    }
+
+    area.scrollTop = area.scrollHeight;
+    return entry;
+}
+
+// --- Interim（邊說邊翻）---
+
+function onInterimStart(uttId, lang) {
+    const entry = _getOrCreateUtt(uttId, lang);
+    entry.div.className = "subtitle-item current";
+    entry.div.style.opacity = "0.7";
+    entry.badgeEl.textContent = "翻譯中...";
+    entry.badgeEl.style.color = "var(--accent)";
+}
+
+function onInterimUpdate(uttId, partialText) {
+    const entry = uttElements[uttId];
+    if (!entry) return;
+    entry.textEl.textContent = partialText;
+    document.getElementById("subtitleArea").scrollTop = document.getElementById("subtitleArea").scrollHeight;
+}
+
+function onInterimDone(uttId, text, elapsedMs) {
+    const entry = uttElements[uttId];
+    if (!entry) return;
+    entry.textEl.textContent = text;
+    entry.badgeEl.textContent = "暫定";
+    entry.badgeEl.style.color = "var(--text-dim)";
+    document.getElementById("latencyInfo").textContent = "interim ~" + Math.round(elapsedMs/1000*10)/10 + "s";
+}
+
+// --- Final（完整校正）---
+
+function onFinalStart(uttId, lang) {
+    const entry = _getOrCreateUtt(uttId, lang);
+    entry.div.className = "subtitle-item current";
+    entry.div.style.opacity = "1";
+    entry.badgeEl.textContent = "校正中...";
+    entry.badgeEl.style.color = "var(--accent)";
+}
+
+function onFinalUpdate(uttId, partialText) {
+    const entry = uttElements[uttId];
+    if (!entry) return;
+    entry.textEl.textContent = partialText;
+    document.getElementById("subtitleArea").scrollTop = document.getElementById("subtitleArea").scrollHeight;
+}
+
+function onFinalDone(uttId, text, elapsedMs) {
+    const entry = uttElements[uttId];
+    if (!entry) return;
+    entry.textEl.textContent = text;
+    entry.div.style.opacity = "1";
+    entry.badgeEl.textContent = "";
+    document.getElementById("latencyInfo").textContent = "延遲 ~" + Math.round(elapsedMs/1000*10)/10 + "s";
+}
+
+// 保留舊函式相容
+function showTranslating() {}
+function hideTranslating() {}
+function addSubtitle(text) {}
+
+function escapeHtml(text) {
+    const div = document.createElement("div");
+    div.textContent = text;
+    return div.innerHTML;
+}
+
+// 隨機音量動畫
+setInterval(() => {
+    if (!isListening) return;
+    const bars = document.querySelectorAll(".audio-viz .bar");
+    bars.forEach(bar => {
+        bar.style.height = (3 + Math.random() * 14) + "px";
+    });
+}, 150);
+
+// 頁面載入後初始化
+window.addEventListener("pywebviewready", init);
+// 備用：如果 pywebview 事件不觸發
+setTimeout(() => {
+    if (!document.getElementById("initOverlay").classList.contains("hidden")) {
+        init();
+    }
+}, 1000);
+</script>
+</body>
+</html>
